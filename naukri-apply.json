@@ -1,0 +1,217 @@
+{
+  "name": "Resume Net — Naukri Apply",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "resume-naukri",
+        "responseMode": "onReceived",
+        "responseData": "={{ JSON.stringify({ accepted: true }) }}",
+        "options": {}
+      },
+      "id": "wh",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300],
+      "webhookId": "resume-naukri"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $json.body || $json;\nreturn [{ json: {\n  batchId: body.batchId,\n  portalId: body.portalId || 'naukri',\n  jobUrl: body.jobUrl,\n  jobTitle: body.jobTitle || '',\n  companyName: body.companyName || '',\n  resumeUrl: body.resumeUrl,\n  applicantProfile: body.applicantProfile || {}\n} }];"
+      },
+      "id": "extract",
+      "name": "Extract Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extract Naukri job ID from URL\n// Example: https://www.naukri.com/job-listings-software-engineer-company-location-1234567\nconst url = $json.jobUrl || '';\nconst match = url.match(/(\\d{7,})(?:[^\\d]|$)/);\nconst jobId = match ? match[1] : null;\nif (!jobId) throw new Error(`Could not extract Naukri job ID from URL: ${url}`);\nreturn [{ json: { ...$json, naukriJobId: jobId } }];"
+      },
+      "id": "parse_job_id",
+      "name": "Parse Naukri Job ID",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://www.naukri.com/central-login-services/v1/login",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Content-Type", "value": "application/json" },
+            { "name": "appid", "value": "109" },
+            { "name": "systemid", "value": "109" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"username\": \"{{ $vars.N8N_VARIABLES_NAUKRI_EMAIL || '' }}\",\n  \"password\": \"{{ $vars.N8N_VARIABLES_NAUKRI_PASS || '' }}\"\n}",
+        "options": { "timeout": 15000 }
+      },
+      "id": "naukri_login",
+      "name": "Naukri Login (CONFIGURE ME)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [900, 300],
+      "onError": "continueErrorOutput",
+      "notes": "[CONFIGURE ME] Add NAUKRI_EMAIL and NAUKRI_PASS to n8n Variables (Settings → Variables), or store them as a Header Auth credential and reference here. Naukri does not publish an official apply API — this uses their internal login + apply endpoints discovered via browser DevTools. These endpoints may change without notice."
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extract auth token from login response\nconst loginResp = $json;\nconst authToken = loginResp.data?.authToken || loginResp.authToken || null;\nif (!authToken) throw new Error('Naukri login failed — no authToken in response. Check credentials.');\nconst jobInfo = $('Parse Naukri Job ID').item.json;\nreturn [{ json: { ...jobInfo, naukriAuthToken: authToken } }];"
+      },
+      "id": "extract_auth",
+      "name": "Extract Auth Token",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, 200]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://www.naukri.com/jobapi/v4/job/{{ $json.naukriJobId }}/apply",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Content-Type", "value": "application/json" },
+            { "name": "Authorization", "value": "=Bearer {{ $json.naukriAuthToken }}" },
+            { "name": "appid", "value": "109" },
+            { "name": "systemid", "value": "109" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"jobId\": \"{{ $json.naukriJobId }}\",\n  \"resumeId\": null,\n  \"coverLetter\": \"Please find my resume attached. I am very interested in the {{ $json.jobTitle }} position at {{ $json.companyName }}.\"\n}",
+        "options": { "timeout": 20000 }
+      },
+      "id": "naukri_apply",
+      "name": "Apply on Naukri",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1340, 200],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const inp = $('Extract Input').item.json;\nconst payload = { portalId: inp.portalId, jobUrl: inp.jobUrl, status: 'submitted', message: 'Naukri application submitted successfully' };\nconst bodyString = JSON.stringify(payload);\nconst timestamp = Date.now().toString();\nreturn [{ json: { batchId: inp.batchId, bodyString, timestamp, message: `${timestamp}.${bodyString}` } }];"
+      },
+      "id": "cb_success_build",
+      "name": "Build Success Callback",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1560, 140]
+    },
+    {
+      "parameters": {
+        "action": "hmac",
+        "value": "={{ $json.message }}",
+        "secret": "={{ $vars.N8N_VARIABLES_RESUME_SECRET }}",
+        "dataPropertyName": "signature",
+        "options": { "encoding": "hex" }
+      },
+      "id": "sign_success",
+      "name": "Sign Success Callback",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 1,
+      "position": [1780, 140]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $vars.N8N_VARIABLES_BACKEND_BASE }}/api/applications/{{ $('Build Success Callback').item.json.batchId }}/portal-callback",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-Resume-Timestamp", "value": "={{ $('Build Success Callback').item.json.timestamp }}" },
+            { "name": "X-Resume-Signature", "value": "={{ $json.signature }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "raw",
+        "body": "={{ $('Build Success Callback').item.json.bodyString }}",
+        "options": { "timeout": 8000 }
+      },
+      "id": "send_success_cb",
+      "name": "Send Success Callback",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2000, 140]
+    },
+    {
+      "parameters": {
+        "jsCode": "const inp = $('Extract Input').item.json;\nconst errMsg = $json?.error?.message || 'Naukri application failed';\nconst payload = { portalId: inp.portalId, jobUrl: inp.jobUrl, status: 'failed', message: errMsg };\nconst bodyString = JSON.stringify(payload);\nconst timestamp = Date.now().toString();\nreturn [{ json: { batchId: inp.batchId, bodyString, timestamp, message: `${timestamp}.${bodyString}` } }];"
+      },
+      "id": "cb_fail_build",
+      "name": "Build Failure Callback",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, 440]
+    },
+    {
+      "parameters": {
+        "action": "hmac",
+        "value": "={{ $json.message }}",
+        "secret": "={{ $vars.N8N_VARIABLES_RESUME_SECRET }}",
+        "dataPropertyName": "signature",
+        "options": { "encoding": "hex" }
+      },
+      "id": "sign_fail",
+      "name": "Sign Failure Callback",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 1,
+      "position": [1340, 440]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $vars.N8N_VARIABLES_BACKEND_BASE }}/api/applications/{{ $('Build Failure Callback').item.json.batchId }}/portal-callback",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-Resume-Timestamp", "value": "={{ $('Build Failure Callback').item.json.timestamp }}" },
+            { "name": "X-Resume-Signature", "value": "={{ $json.signature }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "raw",
+        "body": "={{ $('Build Failure Callback').item.json.bodyString }}",
+        "options": { "timeout": 8000 }
+      },
+      "id": "send_fail_cb",
+      "name": "Send Failure Callback",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1560, 440]
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Extract Input", "type": "main", "index": 0 }]] },
+    "Extract Input": { "main": [[{ "node": "Parse Naukri Job ID", "type": "main", "index": 0 }]] },
+    "Parse Naukri Job ID": { "main": [[{ "node": "Naukri Login (CONFIGURE ME)", "type": "main", "index": 0 }]] },
+    "Naukri Login (CONFIGURE ME)": {
+      "main": [
+        [{ "node": "Extract Auth Token", "type": "main", "index": 0 }],
+        [{ "node": "Build Failure Callback", "type": "main", "index": 0 }]
+      ]
+    },
+    "Extract Auth Token": { "main": [[{ "node": "Apply on Naukri", "type": "main", "index": 0 }]] },
+    "Apply on Naukri": {
+      "main": [
+        [{ "node": "Build Success Callback", "type": "main", "index": 0 }],
+        [{ "node": "Build Failure Callback", "type": "main", "index": 0 }]
+      ]
+    },
+    "Build Success Callback": { "main": [[{ "node": "Sign Success Callback", "type": "main", "index": 0 }]] },
+    "Sign Success Callback": { "main": [[{ "node": "Send Success Callback", "type": "main", "index": 0 }]] },
+    "Build Failure Callback": { "main": [[{ "node": "Sign Failure Callback", "type": "main", "index": 0 }]] },
+    "Sign Failure Callback": { "main": [[{ "node": "Send Failure Callback", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "errorWorkflow": "resume-error-handler" }
+}

@@ -1,0 +1,177 @@
+{
+  "name": "Resume Net — Indeed Apply",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "resume-indeed",
+        "responseMode": "onReceived",
+        "responseData": "={{ JSON.stringify({ accepted: true }) }}",
+        "options": {}
+      },
+      "id": "wh",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300],
+      "webhookId": "resume-indeed"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $json.body || $json;\nreturn [{ json: {\n  batchId: body.batchId,\n  portalId: body.portalId || 'indeed',\n  jobUrl: body.jobUrl,\n  jobTitle: body.jobTitle || '',\n  companyName: body.companyName || '',\n  resumeUrl: body.resumeUrl,\n  applicantProfile: body.applicantProfile || {}\n} }];"
+      },
+      "id": "extract",
+      "name": "Extract Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extract job key from Indeed URL\n// Example: https://www.indeed.com/viewjob?jk=abc1234567890\nconst url = $json.jobUrl || '';\nconst match = url.match(/[?&]jk=([a-z0-9]+)/i);\nconst jobKey = match ? match[1] : null;\nif (!jobKey) throw new Error(`Could not extract Indeed job key from URL: ${url}`);\nreturn [{ json: { ...$json, indeedJobKey: jobKey } }];"
+      },
+      "id": "parse_job_key",
+      "name": "Parse Indeed Job Key",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://www.indeed.com/apply/job",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "nodeCredentialType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Content-Type", "value": "application/json" },
+            { "name": "Accept", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"jobKey\": \"{{ $json.indeedJobKey }}\",\n  \"applicant\": {\n    \"name\": \"{{ $json.applicantProfile.name || '' }}\",\n    \"email\": \"{{ $json.applicantProfile.email || '' }}\",\n    \"phone\": \"{{ $json.applicantProfile.phone || '' }}\"\n  },\n  \"resumeUrl\": \"{{ $json.resumeUrl }}\"\n}",
+        "options": { "timeout": 20000 }
+      },
+      "id": "indeed_apply",
+      "name": "Submit Indeed Application (CONFIGURE ME)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [900, 300],
+      "onError": "continueErrorOutput",
+      "notes": "[CONFIGURE ME] Indeed's official API is read-only. For real job submission:\n1. Create n8n Credential → Header Auth with your Indeed session cookie (Cookie: JSESSIONID=xxx)\n2. OR use Indeed's Employer API if you have publisher access\n3. OR replace this node with an HTTP Request that sends a multipart/form-data POST to the job's apply endpoint (viewable in browser DevTools when applying manually)\nStore your session cookie as an n8n credential for security."
+    },
+    {
+      "parameters": {
+        "jsCode": "const inp = $('Extract Input').item.json;\nconst payload = { portalId: inp.portalId, jobUrl: inp.jobUrl, status: 'submitted', message: 'Indeed application submitted successfully' };\nconst bodyString = JSON.stringify(payload);\nconst timestamp = Date.now().toString();\nreturn [{ json: { batchId: inp.batchId, bodyString, timestamp, message: `${timestamp}.${bodyString}` } }];"
+      },
+      "id": "cb_success_build",
+      "name": "Build Success Callback",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, 200]
+    },
+    {
+      "parameters": {
+        "action": "hmac",
+        "value": "={{ $json.message }}",
+        "secret": "={{ $vars.N8N_VARIABLES_RESUME_SECRET }}",
+        "dataPropertyName": "signature",
+        "options": { "encoding": "hex" }
+      },
+      "id": "sign_success",
+      "name": "Sign Success Callback",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 1,
+      "position": [1340, 200]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $vars.N8N_VARIABLES_BACKEND_BASE }}/api/applications/{{ $('Build Success Callback').item.json.batchId }}/portal-callback",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-Resume-Timestamp", "value": "={{ $('Build Success Callback').item.json.timestamp }}" },
+            { "name": "X-Resume-Signature", "value": "={{ $json.signature }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "raw",
+        "body": "={{ $('Build Success Callback').item.json.bodyString }}",
+        "options": { "timeout": 8000 }
+      },
+      "id": "send_success_cb",
+      "name": "Send Success Callback",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1560, 200]
+    },
+    {
+      "parameters": {
+        "jsCode": "const inp = $('Extract Input').item.json;\nconst errMsg = $json?.error?.message || 'Indeed application failed';\nconst payload = { portalId: inp.portalId, jobUrl: inp.jobUrl, status: 'failed', message: errMsg };\nconst bodyString = JSON.stringify(payload);\nconst timestamp = Date.now().toString();\nreturn [{ json: { batchId: inp.batchId, bodyString, timestamp, message: `${timestamp}.${bodyString}` } }];"
+      },
+      "id": "cb_fail_build",
+      "name": "Build Failure Callback",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, 420]
+    },
+    {
+      "parameters": {
+        "action": "hmac",
+        "value": "={{ $json.message }}",
+        "secret": "={{ $vars.N8N_VARIABLES_RESUME_SECRET }}",
+        "dataPropertyName": "signature",
+        "options": { "encoding": "hex" }
+      },
+      "id": "sign_fail",
+      "name": "Sign Failure Callback",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 1,
+      "position": [1340, 420]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $vars.N8N_VARIABLES_BACKEND_BASE }}/api/applications/{{ $('Build Failure Callback').item.json.batchId }}/portal-callback",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-Resume-Timestamp", "value": "={{ $('Build Failure Callback').item.json.timestamp }}" },
+            { "name": "X-Resume-Signature", "value": "={{ $json.signature }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "raw",
+        "body": "={{ $('Build Failure Callback').item.json.bodyString }}",
+        "options": { "timeout": 8000 }
+      },
+      "id": "send_fail_cb",
+      "name": "Send Failure Callback",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1560, 420]
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Extract Input", "type": "main", "index": 0 }]] },
+    "Extract Input": { "main": [[{ "node": "Parse Indeed Job Key", "type": "main", "index": 0 }]] },
+    "Parse Indeed Job Key": { "main": [[{ "node": "Submit Indeed Application (CONFIGURE ME)", "type": "main", "index": 0 }]] },
+    "Submit Indeed Application (CONFIGURE ME)": {
+      "main": [
+        [{ "node": "Build Success Callback", "type": "main", "index": 0 }],
+        [{ "node": "Build Failure Callback", "type": "main", "index": 0 }]
+      ]
+    },
+    "Build Success Callback": { "main": [[{ "node": "Sign Success Callback", "type": "main", "index": 0 }]] },
+    "Sign Success Callback": { "main": [[{ "node": "Send Success Callback", "type": "main", "index": 0 }]] },
+    "Build Failure Callback": { "main": [[{ "node": "Sign Failure Callback", "type": "main", "index": 0 }]] },
+    "Sign Failure Callback": { "main": [[{ "node": "Send Failure Callback", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "errorWorkflow": "resume-error-handler" }
+}

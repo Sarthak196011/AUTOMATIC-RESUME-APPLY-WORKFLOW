@@ -1,0 +1,122 @@
+{
+  "name": "Resume Net — Shared Error Handler",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "err_trigger",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Pull context from the error trigger\nconst err = $json;\nconst workflowName = err.workflow?.name || 'unknown-workflow';\nconst nodeName = err.execution?.lastNodeExecuted || 'unknown-node';\nconst errorMsg = err.execution?.error?.message || 'Unknown error';\nconst executionId = err.execution?.id || 'n/a';\n\n// Try to extract batchId if it was passed in the original payload\nconst batchId = err.execution?.workflowData?.pinData?.['Webhook']?.[0]?.json?.body?.batchId\n  || err.execution?.workflowData?.pinData?.['Webhook']?.[0]?.json?.batchId\n  || null;\n\nreturn [{ json: { workflowName, nodeName, errorMsg, executionId, batchId } }];"
+      },
+      "id": "err_extract",
+      "name": "Extract Error Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "leftValue": "", "caseSensitive": true, "typeValidation": "strict" },
+          "conditions": [
+            {
+              "id": "has_batch_id",
+              "leftValue": "={{ $json.batchId }}",
+              "rightValue": "",
+              "operator": { "type": "string", "operation": "notEmpty" }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "err_check_batch",
+      "name": "Has Batch ID?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = $json;\nconst payload = {\n  status: 'error',\n  errorMessage: `[${ctx.workflowName}] node '${ctx.nodeName}' threw: ${ctx.errorMsg}`,\n  executionId: ctx.executionId\n};\nconst bodyString = JSON.stringify(payload);\nconst timestamp = Date.now().toString();\nreturn [{ json: { batchId: ctx.batchId, bodyString, timestamp, message: `${timestamp}.${bodyString}` } }];"
+      },
+      "id": "err_build_cb",
+      "name": "Build Error Callback",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [900, 220]
+    },
+    {
+      "parameters": {
+        "action": "hmac",
+        "value": "={{ $json.message }}",
+        "secret": "={{ $vars.N8N_VARIABLES_RESUME_SECRET }}",
+        "dataPropertyName": "signature",
+        "options": { "encoding": "hex" }
+      },
+      "id": "err_sign",
+      "name": "Sign Error Callback",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 1,
+      "position": [1120, 220],
+      "notes": "If fields mismatch after import: Action=HMAC, Algorithm=SHA256, Value=message field, Secret=$vars.N8N_VARIABLES_RESUME_SECRET, Encoding=hex."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $vars.N8N_VARIABLES_BACKEND_BASE }}/api/applications/{{ $('Build Error Callback').item.json.batchId }}/error",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-Resume-Timestamp", "value": "={{ $('Build Error Callback').item.json.timestamp }}" },
+            { "name": "X-Resume-Signature", "value": "={{ $json.signature }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "raw",
+        "body": "={{ $('Build Error Callback').item.json.bodyString }}",
+        "options": { "timeout": 8000 }
+      },
+      "id": "err_call_backend",
+      "name": "Notify Backend of Error",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1340, 220]
+    },
+    {
+      "parameters": {},
+      "id": "err_no_batch",
+      "name": "No Batch ID — Log Only",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [900, 420],
+      "notes": "Error occurred before a batchId was established. Nothing to callback — check n8n execution logs for the workflow that triggered this."
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [[{ "node": "Extract Error Context", "type": "main", "index": 0 }]]
+    },
+    "Extract Error Context": {
+      "main": [[{ "node": "Has Batch ID?", "type": "main", "index": 0 }]]
+    },
+    "Has Batch ID?": {
+      "main": [
+        [{ "node": "Build Error Callback", "type": "main", "index": 0 }],
+        [{ "node": "No Batch ID — Log Only", "type": "main", "index": 0 }]
+      ]
+    },
+    "Build Error Callback": {
+      "main": [[{ "node": "Sign Error Callback", "type": "main", "index": 0 }]]
+    },
+    "Sign Error Callback": {
+      "main": [[{ "node": "Notify Backend of Error", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {}
+}

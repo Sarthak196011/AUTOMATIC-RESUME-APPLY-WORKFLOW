@@ -1,0 +1,198 @@
+{
+  "name": "Resume Net — Email Apply (Glassdoor / AngelList / Generic)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "resume-email-apply",
+        "responseMode": "onReceived",
+        "responseData": "={{ JSON.stringify({ accepted: true }) }}",
+        "options": {}
+      },
+      "id": "wh",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300],
+      "webhookId": "resume-email-apply"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $json.body || $json;\nif (!body.contactEmail) throw new Error('contactEmail is required for email-apply portal');\nreturn [{ json: {\n  batchId: body.batchId,\n  portalId: body.portalId || 'email',\n  jobUrl: body.jobUrl,\n  jobTitle: body.jobTitle || 'the position',\n  companyName: body.companyName || 'your company',\n  contactEmail: body.contactEmail,\n  resumeUrl: body.resumeUrl,\n  applicantProfile: body.applicantProfile || {}\n} }];"
+      },
+      "id": "extract",
+      "name": "Extract Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $vars.N8N_VARIABLES_OPENAI_KEY }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"gpt-4o-mini\",\n  \"max_tokens\": 400,\n  \"messages\": [\n    {\n      \"role\": \"system\",\n      \"content\": \"You write concise, professional job application cover letter emails. Write only the email body — no subject line, no signature. Keep it under 150 words. Sound enthusiastic but genuine.\"\n    },\n    {\n      \"role\": \"user\",\n      \"content\": \"Write a cover letter email for {{ $json.applicantProfile.name || 'a candidate' }} applying for the {{ $json.jobTitle }} role at {{ $json.companyName }}. Their background: {{ JSON.stringify($json.applicantProfile.summary || 'Software professional with relevant experience') }}. Job URL: {{ $json.jobUrl }}\"\n    }\n  ]\n}",
+        "options": { "timeout": 20000 }
+      },
+      "id": "gen_cover_letter",
+      "name": "Generate Cover Letter (OpenAI)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [680, 300],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const aiResp = $json;\nconst coverLetter = aiResp.choices?.[0]?.message?.content || 'Please find my resume attached. I am very interested in this role and believe my experience makes me a strong candidate.';\nconst inp = $('Extract Input').item.json;\nreturn [{ json: { ...inp, coverLetter } }];"
+      },
+      "id": "extract_cover_letter",
+      "name": "Extract Cover Letter Text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $vars.N8N_VARIABLES_SMTP_FROM }}",
+        "toEmail": "={{ $json.contactEmail }}",
+        "subject": "=Application for {{ $json.jobTitle }} — {{ $json.applicantProfile.name || 'Applicant' }}",
+        "emailFormat": "html",
+        "message": "=<div style=\"font-family: Arial, sans-serif; max-width: 600px; color: #333;\">\n  <p>{{ $json.coverLetter.replace(/\\n/g, '<br>') }}</p>\n  <br>\n  <p>Please find my resume attached (or accessible via the link below):</p>\n  <p><a href=\"{{ $json.resumeUrl }}\">📄 Download Resume</a></p>\n  <br>\n  <p>Job applied for: <a href=\"{{ $json.jobUrl }}\">{{ $json.jobTitle }}</a></p>\n  <br>\n  <p>Best regards,<br>{{ $json.applicantProfile.name || 'Applicant' }}<br>{{ $json.applicantProfile.email || '' }}<br>{{ $json.applicantProfile.phone || '' }}</p>\n</div>",
+        "options": {
+          "allowUnauthorizedCerts": false
+        }
+      },
+      "id": "send_email",
+      "name": "Send Application Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [1120, 300],
+      "onError": "continueErrorOutput",
+      "notes": "[CONFIGURE ME] Set up SMTP credentials inside n8n: Credentials → New → SMTP. Use the SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS values from your .env file. For Gmail: enable 2FA and create an App Password at myaccount.google.com/apppasswords."
+    },
+    {
+      "parameters": {
+        "jsCode": "const inp = $('Extract Input').item.json;\nconst payload = { portalId: inp.portalId, jobUrl: inp.jobUrl, status: 'submitted', message: `Application email sent to ${inp.contactEmail}` };\nconst bodyString = JSON.stringify(payload);\nconst timestamp = Date.now().toString();\nreturn [{ json: { batchId: inp.batchId, bodyString, timestamp, message: `${timestamp}.${bodyString}` } }];"
+      },
+      "id": "cb_success_build",
+      "name": "Build Success Callback",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1340, 200]
+    },
+    {
+      "parameters": {
+        "action": "hmac",
+        "value": "={{ $json.message }}",
+        "secret": "={{ $vars.N8N_VARIABLES_RESUME_SECRET }}",
+        "dataPropertyName": "signature",
+        "options": { "encoding": "hex" }
+      },
+      "id": "sign_success",
+      "name": "Sign Success Callback",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 1,
+      "position": [1560, 200]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $vars.N8N_VARIABLES_BACKEND_BASE }}/api/applications/{{ $('Build Success Callback').item.json.batchId }}/portal-callback",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-Resume-Timestamp", "value": "={{ $('Build Success Callback').item.json.timestamp }}" },
+            { "name": "X-Resume-Signature", "value": "={{ $json.signature }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "raw",
+        "body": "={{ $('Build Success Callback').item.json.bodyString }}",
+        "options": { "timeout": 8000 }
+      },
+      "id": "send_success_cb",
+      "name": "Send Success Callback",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1780, 200]
+    },
+    {
+      "parameters": {
+        "jsCode": "const inp = $('Extract Input').item.json;\nconst errMsg = $json?.error?.message || 'Email application failed';\nconst payload = { portalId: inp.portalId, jobUrl: inp.jobUrl, status: 'failed', message: errMsg };\nconst bodyString = JSON.stringify(payload);\nconst timestamp = Date.now().toString();\nreturn [{ json: { batchId: inp.batchId, bodyString, timestamp, message: `${timestamp}.${bodyString}` } }];"
+      },
+      "id": "cb_fail_build",
+      "name": "Build Failure Callback",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1340, 420]
+    },
+    {
+      "parameters": {
+        "action": "hmac",
+        "value": "={{ $json.message }}",
+        "secret": "={{ $vars.N8N_VARIABLES_RESUME_SECRET }}",
+        "dataPropertyName": "signature",
+        "options": { "encoding": "hex" }
+      },
+      "id": "sign_fail",
+      "name": "Sign Failure Callback",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 1,
+      "position": [1560, 420]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $vars.N8N_VARIABLES_BACKEND_BASE }}/api/applications/{{ $('Build Failure Callback').item.json.batchId }}/portal-callback",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-Resume-Timestamp", "value": "={{ $('Build Failure Callback').item.json.timestamp }}" },
+            { "name": "X-Resume-Signature", "value": "={{ $json.signature }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "raw",
+        "body": "={{ $('Build Failure Callback').item.json.bodyString }}",
+        "options": { "timeout": 8000 }
+      },
+      "id": "send_fail_cb",
+      "name": "Send Failure Callback",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1780, 420]
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Extract Input", "type": "main", "index": 0 }]] },
+    "Extract Input": { "main": [[{ "node": "Generate Cover Letter (OpenAI)", "type": "main", "index": 0 }]] },
+    "Generate Cover Letter (OpenAI)": {
+      "main": [
+        [{ "node": "Extract Cover Letter Text", "type": "main", "index": 0 }],
+        [{ "node": "Build Failure Callback", "type": "main", "index": 0 }]
+      ]
+    },
+    "Extract Cover Letter Text": { "main": [[{ "node": "Send Application Email", "type": "main", "index": 0 }]] },
+    "Send Application Email": {
+      "main": [
+        [{ "node": "Build Success Callback", "type": "main", "index": 0 }],
+        [{ "node": "Build Failure Callback", "type": "main", "index": 0 }]
+      ]
+    },
+    "Build Success Callback": { "main": [[{ "node": "Sign Success Callback", "type": "main", "index": 0 }]] },
+    "Sign Success Callback": { "main": [[{ "node": "Send Success Callback", "type": "main", "index": 0 }]] },
+    "Build Failure Callback": { "main": [[{ "node": "Sign Failure Callback", "type": "main", "index": 0 }]] },
+    "Sign Failure Callback": { "main": [[{ "node": "Send Failure Callback", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "errorWorkflow": "resume-error-handler" }
+}

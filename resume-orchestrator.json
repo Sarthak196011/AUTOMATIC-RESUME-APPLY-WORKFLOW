@@ -1,0 +1,235 @@
+{
+  "name": "Resume Net — Orchestrator",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "resume-apply",
+        "responseMode": "onReceived",
+        "responseData": "={{ JSON.stringify({ accepted: true, batchId: $json.body.batchId || 'processing' }) }}",
+        "options": {}
+      },
+      "id": "wh",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300],
+      "webhookId": "resume-apply"
+    },
+    {
+      "parameters": {
+        "jsCode": "// The backend sends: batchId, resumeUrl, applicantProfile, jobTargets (array)\nconst body = $json.body || $json;\nif (!body.batchId) throw new Error('Missing batchId in webhook payload');\nif (!body.resumeUrl) throw new Error('Missing resumeUrl in webhook payload');\nif (!Array.isArray(body.jobTargets) || body.jobTargets.length === 0) throw new Error('jobTargets must be a non-empty array');\nreturn [{ json: {\n  batchId: body.batchId,\n  resumeUrl: body.resumeUrl,\n  applicantProfile: body.applicantProfile || {},\n  jobTargets: body.jobTargets  // [{ portalId, jobUrl, jobTitle, companyName, contactEmail? }]\n} }];"
+      },
+      "id": "extract",
+      "name": "Extract & Validate Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "jobTargets",
+        "options": {}
+      },
+      "id": "split_targets",
+      "name": "Split Job Targets",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Determine which sub-workflow to call based on portalId\nconst target = $json;\nconst batchContext = $('Extract & Validate Input').item.json;\nconst portalRoutes = {\n  linkedin: 'resume-linkedin',\n  indeed:   'resume-indeed',\n  naukri:   'resume-naukri',\n  email:    'resume-email-apply'\n};\nconst subWorkflow = portalRoutes[target.portalId] || portalRoutes.email;\nreturn [{ json: {\n  subWorkflow,\n  payload: {\n    batchId: batchContext.batchId,\n    portalId: target.portalId,\n    jobUrl: target.jobUrl,\n    jobTitle: target.jobTitle || '',\n    companyName: target.companyName || '',\n    contactEmail: target.contactEmail || null,\n    resumeUrl: batchContext.resumeUrl,\n    applicantProfile: batchContext.applicantProfile\n  }\n} }];"
+      },
+      "id": "route",
+      "name": "Route to Portal Sub-Workflow",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Build HMAC-signed request to trigger the appropriate portal sub-workflow webhook\nconst item = $json;\nconst bodyString = JSON.stringify(item.payload);\nconst timestamp = Date.now().toString();\nreturn [{ json: {\n  subWorkflow: item.subWorkflow,\n  bodyString,\n  timestamp,\n  message: `${timestamp}.${bodyString}`\n} }];"
+      },
+      "id": "build_sub_req",
+      "name": "Build Sub-Workflow Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, 300]
+    },
+    {
+      "parameters": {
+        "action": "hmac",
+        "value": "={{ $json.message }}",
+        "secret": "={{ $vars.N8N_VARIABLES_RESUME_SECRET }}",
+        "dataPropertyName": "signature",
+        "options": { "encoding": "hex" }
+      },
+      "id": "sign_sub",
+      "name": "Sign Sub-Workflow Request",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 1,
+      "position": [1340, 300],
+      "notes": "If fields mismatch after import: Action=HMAC, Algorithm=SHA256, Value=message field, Secret=$vars.N8N_VARIABLES_RESUME_SECRET, Encoding=hex."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=http://localhost:5678/webhook/{{ $('Build Sub-Workflow Request').item.json.subWorkflow }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-Resume-Timestamp", "value": "={{ $('Build Sub-Workflow Request').item.json.timestamp }}" },
+            { "name": "X-Resume-Signature", "value": "={{ $json.signature }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "raw",
+        "body": "={{ $('Build Sub-Workflow Request').item.json.bodyString }}",
+        "options": { "timeout": 12000 }
+      },
+      "id": "call_sub",
+      "name": "Trigger Portal Sub-Workflow",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1560, 300],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Sub-workflow accepted — mark portal as 'dispatched' in backend\nconst reqData = $('Build Sub-Workflow Request').item.json;\nconst payload = JSON.parse(reqData.bodyString);\nconst bodyString = JSON.stringify({ portalId: payload.portalId, jobUrl: payload.jobUrl, status: 'dispatched' });\nconst timestamp = Date.now().toString();\nreturn [{ json: { batchId: payload.batchId, bodyString, timestamp, message: `${timestamp}.${bodyString}` } }];"
+      },
+      "id": "mark_dispatched",
+      "name": "Build Dispatched Update",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1780, 200]
+    },
+    {
+      "parameters": {
+        "action": "hmac",
+        "value": "={{ $json.message }}",
+        "secret": "={{ $vars.N8N_VARIABLES_RESUME_SECRET }}",
+        "dataPropertyName": "signature",
+        "options": { "encoding": "hex" }
+      },
+      "id": "sign_dispatched",
+      "name": "Sign Dispatched Update",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 1,
+      "position": [2000, 200]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $vars.N8N_VARIABLES_BACKEND_BASE }}/api/applications/{{ $('Build Dispatched Update').item.json.batchId }}/portal-callback",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-Resume-Timestamp", "value": "={{ $('Build Dispatched Update').item.json.timestamp }}" },
+            { "name": "X-Resume-Signature", "value": "={{ $json.signature }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "raw",
+        "body": "={{ $('Build Dispatched Update').item.json.bodyString }}",
+        "options": { "timeout": 8000 }
+      },
+      "id": "update_dispatched",
+      "name": "Mark Portal Dispatched",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2220, 200]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Sub-workflow call failed — mark portal as 'dispatch_failed'\nconst reqData = $('Build Sub-Workflow Request').item.json;\nconst payload = JSON.parse(reqData.bodyString);\nconst bodyString = JSON.stringify({ portalId: payload.portalId, jobUrl: payload.jobUrl, status: 'dispatch_failed', message: 'Orchestrator failed to reach portal sub-workflow' });\nconst timestamp = Date.now().toString();\nreturn [{ json: { batchId: payload.batchId, bodyString, timestamp, message: `${timestamp}.${bodyString}` } }];"
+      },
+      "id": "mark_dispatch_failed",
+      "name": "Build Dispatch Failed Update",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1780, 420]
+    },
+    {
+      "parameters": {
+        "action": "hmac",
+        "value": "={{ $json.message }}",
+        "secret": "={{ $vars.N8N_VARIABLES_RESUME_SECRET }}",
+        "dataPropertyName": "signature",
+        "options": { "encoding": "hex" }
+      },
+      "id": "sign_dispatch_failed",
+      "name": "Sign Dispatch Failed Update",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 1,
+      "position": [2000, 420]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $vars.N8N_VARIABLES_BACKEND_BASE }}/api/applications/{{ $('Build Dispatch Failed Update').item.json.batchId }}/portal-callback",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-Resume-Timestamp", "value": "={{ $('Build Dispatch Failed Update').item.json.timestamp }}" },
+            { "name": "X-Resume-Signature", "value": "={{ $json.signature }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "raw",
+        "body": "={{ $('Build Dispatch Failed Update').item.json.bodyString }}",
+        "options": { "timeout": 8000 }
+      },
+      "id": "update_dispatch_failed",
+      "name": "Mark Portal Dispatch Failed",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2220, 420]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [[{ "node": "Extract & Validate Input", "type": "main", "index": 0 }]]
+    },
+    "Extract & Validate Input": {
+      "main": [[{ "node": "Split Job Targets", "type": "main", "index": 0 }]]
+    },
+    "Split Job Targets": {
+      "main": [[{ "node": "Route to Portal Sub-Workflow", "type": "main", "index": 0 }]]
+    },
+    "Route to Portal Sub-Workflow": {
+      "main": [[{ "node": "Build Sub-Workflow Request", "type": "main", "index": 0 }]]
+    },
+    "Build Sub-Workflow Request": {
+      "main": [[{ "node": "Sign Sub-Workflow Request", "type": "main", "index": 0 }]]
+    },
+    "Sign Sub-Workflow Request": {
+      "main": [[{ "node": "Trigger Portal Sub-Workflow", "type": "main", "index": 0 }]]
+    },
+    "Trigger Portal Sub-Workflow": {
+      "main": [
+        [{ "node": "Build Dispatched Update", "type": "main", "index": 0 }],
+        [{ "node": "Build Dispatch Failed Update", "type": "main", "index": 0 }]
+      ]
+    },
+    "Build Dispatched Update": {
+      "main": [[{ "node": "Sign Dispatched Update", "type": "main", "index": 0 }]]
+    },
+    "Sign Dispatched Update": {
+      "main": [[{ "node": "Mark Portal Dispatched", "type": "main", "index": 0 }]]
+    },
+    "Build Dispatch Failed Update": {
+      "main": [[{ "node": "Sign Dispatch Failed Update", "type": "main", "index": 0 }]]
+    },
+    "Sign Dispatch Failed Update": {
+      "main": [[{ "node": "Mark Portal Dispatch Failed", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "errorWorkflow": "resume-error-handler"
+  }
+}

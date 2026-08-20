@@ -1,0 +1,776 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ResumeNet — Apply Everywhere at Once</title>
+  <meta name="description" content="Upload your resume once and apply to multiple job portals simultaneously — LinkedIn, Indeed, Naukri, and more.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+
+  <style>
+    :root {
+      --bg: #080C14;
+      --surface: #0E1420;
+      --surface-2: #141B2D;
+      --surface-3: #1A2240;
+      --border: rgba(255,255,255,0.07);
+      --border-glow: rgba(99,102,241,0.4);
+
+      --text: #F0F4FF;
+      --text-muted: #6B7A99;
+      --text-dim: #3D4F72;
+
+      --accent: #6366F1;
+      --accent-2: #8B5CF6;
+      --accent-glow: rgba(99,102,241,0.25);
+      --green: #10B981;
+      --green-glow: rgba(16,185,129,0.2);
+      --amber: #F59E0B;
+      --red: #EF4444;
+      --blue: #3B82F6;
+
+      --linkedin: #0A66C2;
+      --indeed: #003A9B;
+      --naukri: #FF7555;
+      --email: #8B5CF6;
+
+      --radius: 14px;
+      --radius-sm: 8px;
+      --shadow: 0 8px 32px rgba(0,0,0,0.4);
+      --shadow-accent: 0 0 40px rgba(99,102,241,0.15);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* ── Background Grid ── */
+    body::before {
+      content: '';
+      position: fixed; inset: 0;
+      background-image:
+        linear-gradient(rgba(99,102,241,0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(99,102,241,0.03) 1px, transparent 1px);
+      background-size: 40px 40px;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    /* ── Orbs ── */
+    .orb {
+      position: fixed; border-radius: 50%;
+      filter: blur(120px); pointer-events: none; z-index: 0;
+    }
+    .orb-1 { width: 600px; height: 600px; background: rgba(99,102,241,0.12); top: -200px; left: -200px; }
+    .orb-2 { width: 500px; height: 500px; background: rgba(139,92,246,0.08); bottom: -150px; right: -150px; }
+
+    /* ── Layout ── */
+    .container {
+      position: relative; z-index: 1;
+      max-width: 1000px; margin: 0 auto;
+      padding: 40px 20px 80px;
+    }
+
+    /* ── Header ── */
+    .header { text-align: center; margin-bottom: 60px; }
+
+    .logo {
+      display: inline-flex; align-items: center; gap: 12px;
+      margin-bottom: 28px;
+    }
+    .logo-icon {
+      width: 52px; height: 52px; border-radius: 14px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      display: flex; align-items: center; justify-content: center;
+      font-size: 24px;
+      box-shadow: 0 0 30px var(--accent-glow);
+    }
+    .logo-text { font-size: 24px; font-weight: 800; letter-spacing: -0.5px; }
+    .logo-text span { background: linear-gradient(135deg, var(--accent), var(--accent-2)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+
+    h1 {
+      font-size: clamp(36px, 5vw, 56px);
+      font-weight: 800; letter-spacing: -1.5px; line-height: 1.1;
+      margin-bottom: 16px;
+    }
+    h1 em { font-style: normal; background: linear-gradient(135deg, #818CF8, #C084FC); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+
+    .subtitle {
+      font-size: 17px; color: var(--text-muted);
+      max-width: 520px; margin: 0 auto; line-height: 1.6;
+    }
+
+    /* ── Portal Pills ── */
+    .portals-preview {
+      display: flex; gap: 8px; justify-content: center; flex-wrap: wrap;
+      margin-top: 24px;
+    }
+    .portal-pill {
+      padding: 6px 14px; border-radius: 100px;
+      font-size: 13px; font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--surface);
+    }
+    .portal-pill.linkedin { border-color: rgba(10,102,194,0.4); color: #60A5FA; }
+    .portal-pill.indeed   { border-color: rgba(0,58,155,0.5);   color: #93C5FD; }
+    .portal-pill.naukri   { border-color: rgba(255,117,85,0.4); color: #FCA5A5; }
+    .portal-pill.email    { border-color: rgba(139,92,246,0.4); color: #C4B5FD; }
+
+    /* ── Card ── */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 36px;
+      margin-bottom: 20px;
+      box-shadow: var(--shadow);
+      transition: border-color 0.3s;
+    }
+    .card:hover { border-color: rgba(99,102,241,0.2); }
+
+    .card-title {
+      font-size: 13px; font-weight: 700; letter-spacing: 1.5px;
+      text-transform: uppercase; color: var(--text-muted);
+      margin-bottom: 20px;
+      display: flex; align-items: center; gap: 8px;
+    }
+    .card-title .step-badge {
+      width: 22px; height: 22px; border-radius: 50%;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      display: inline-flex; align-items: center; justify-content: center;
+      font-size: 11px; font-weight: 800; color: white;
+    }
+
+    /* ── Drop Zone ── */
+    .drop-zone {
+      border: 2px dashed var(--border);
+      border-radius: var(--radius);
+      padding: 48px 24px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.3s;
+      position: relative;
+      overflow: hidden;
+    }
+    .drop-zone::before {
+      content: '';
+      position: absolute; inset: 0;
+      background: radial-gradient(circle at center, var(--accent-glow), transparent 70%);
+      opacity: 0; transition: opacity 0.3s;
+    }
+    .drop-zone:hover, .drop-zone.dragover {
+      border-color: var(--accent);
+      background: rgba(99,102,241,0.04);
+    }
+    .drop-zone:hover::before, .drop-zone.dragover::before { opacity: 1; }
+
+    .drop-icon { font-size: 48px; margin-bottom: 12px; }
+    .drop-main { font-size: 17px; font-weight: 600; margin-bottom: 6px; }
+    .drop-sub { font-size: 13px; color: var(--text-muted); }
+
+    .file-chosen {
+      display: flex; align-items: center; gap: 14px;
+      padding: 14px 18px; border-radius: var(--radius-sm);
+      background: rgba(16,185,129,0.08);
+      border: 1px solid rgba(16,185,129,0.3);
+      margin-top: 16px; text-align: left;
+    }
+    .file-chosen-icon { font-size: 28px; }
+    .file-chosen-name { font-size: 14px; font-weight: 600; color: var(--green); }
+    .file-chosen-size { font-size: 12px; color: var(--text-muted); }
+
+    #resume-input { display: none; }
+
+    /* ── Form Fields ── */
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    @media (max-width: 600px) { .form-grid { grid-template-columns: 1fr; } }
+
+    .form-group { display: flex; flex-direction: column; gap: 6px; }
+    .form-group.full { grid-column: 1 / -1; }
+
+    label { font-size: 12px; font-weight: 700; letter-spacing: 0.5px; color: var(--text-muted); text-transform: uppercase; }
+
+    input[type=text], input[type=email], input[type=tel], textarea {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 11px 14px;
+      color: var(--text);
+      font-family: inherit;
+      font-size: 14px;
+      transition: border-color 0.2s, box-shadow 0.2s;
+      outline: none;
+      width: 100%;
+    }
+    input:focus, textarea:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-glow);
+    }
+    textarea { resize: vertical; min-height: 72px; }
+    ::placeholder { color: var(--text-dim); }
+
+    /* ── Job Targets ── */
+    .targets-list { display: flex; flex-direction: column; gap: 12px; }
+
+    .target-item {
+      display: grid;
+      grid-template-columns: 1fr 140px 140px 36px;
+      gap: 10px; align-items: center;
+    }
+    @media (max-width: 680px) {
+      .target-item { grid-template-columns: 1fr 36px; }
+      .target-item .target-portal, .target-item .target-company { display: none; }
+    }
+
+    .target-url-wrap { position: relative; }
+    .portal-badge {
+      position: absolute; left: 10px; top: 50%; transform: translateY(-50%);
+      font-size: 15px;
+    }
+    .target-url-wrap input { padding-left: 36px; }
+
+    .portal-select {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 11px 10px;
+      color: var(--text);
+      font-family: inherit;
+      font-size: 13px;
+      cursor: pointer;
+      outline: none;
+    }
+    .portal-select:focus { border-color: var(--accent); }
+
+    .btn-remove {
+      width: 36px; height: 36px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text-muted);
+      cursor: pointer; font-size: 16px;
+      display: flex; align-items: center; justify-content: center;
+      transition: all 0.2s; flex-shrink: 0;
+    }
+    .btn-remove:hover { border-color: var(--red); color: var(--red); background: rgba(239,68,68,0.08); }
+
+    .btn-add {
+      display: flex; align-items: center; gap: 8px;
+      padding: 10px 16px; border-radius: var(--radius-sm);
+      border: 1px dashed var(--border);
+      background: transparent;
+      color: var(--text-muted);
+      font-family: inherit; font-size: 13px; font-weight: 600;
+      cursor: pointer; transition: all 0.2s; margin-top: 4px;
+    }
+    .btn-add:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-glow); }
+
+    /* ── Submit ── */
+    .btn-submit {
+      width: 100%; padding: 16px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      border: none; border-radius: var(--radius-sm);
+      color: white; font-family: inherit;
+      font-size: 16px; font-weight: 700; letter-spacing: 0.2px;
+      cursor: pointer;
+      box-shadow: 0 4px 24px var(--accent-glow);
+      transition: all 0.2s; margin-top: 8px;
+      display: flex; align-items: center; justify-content: center; gap: 10px;
+    }
+    .btn-submit:hover { transform: translateY(-2px); box-shadow: 0 8px 32px rgba(99,102,241,0.4); }
+    .btn-submit:active { transform: translateY(0); }
+    .btn-submit:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+    /* ── Dashboard ── */
+    #dashboard { display: none; }
+
+    .batch-header {
+      display: flex; align-items: center; justify-content: space-between;
+      flex-wrap: wrap; gap: 12px; margin-bottom: 24px;
+    }
+    .batch-title { font-size: 20px; font-weight: 700; }
+    .batch-id {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px; color: var(--text-dim);
+    }
+
+    .overall-badge {
+      padding: 6px 14px; border-radius: 100px;
+      font-size: 12px; font-weight: 700; letter-spacing: 0.5px;
+      text-transform: uppercase;
+    }
+    .overall-badge.processing { background: rgba(245,158,11,0.15); border: 1px solid rgba(245,158,11,0.3); color: var(--amber); }
+    .overall-badge.completed  { background: rgba(16,185,129,0.15); border: 1px solid rgba(16,185,129,0.3); color: var(--green); }
+    .overall-badge.partial    { background: rgba(59,130,246,0.15); border: 1px solid rgba(59,130,246,0.3); color: var(--blue); }
+    .overall-badge.error      { background: rgba(239,68,68,0.15);  border: 1px solid rgba(239,68,68,0.3);  color: var(--red); }
+
+    .portals-grid { display: flex; flex-direction: column; gap: 10px; }
+
+    .portal-row {
+      display: flex; align-items: center; gap: 16px;
+      padding: 16px 20px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      transition: all 0.3s;
+    }
+    .portal-row.submitted { border-color: rgba(16,185,129,0.3); background: rgba(16,185,129,0.04); }
+    .portal-row.failed, .portal-row.dispatch_failed, .portal-row.error { border-color: rgba(239,68,68,0.3); background: rgba(239,68,68,0.04); }
+    .portal-row.dispatched { border-color: rgba(245,158,11,0.3); }
+
+    .portal-icon { font-size: 22px; flex-shrink: 0; }
+    .portal-info { flex: 1; min-width: 0; }
+    .portal-name { font-size: 14px; font-weight: 600; }
+    .portal-job  { font-size: 12px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .portal-message { font-size: 11px; color: var(--text-dim); margin-top: 2px; font-style: italic; }
+
+    .status-pill {
+      padding: 4px 10px; border-radius: 100px;
+      font-size: 11px; font-weight: 700; letter-spacing: 0.5px; text-transform: uppercase;
+      flex-shrink: 0;
+    }
+    .status-pill.pending        { background: rgba(107,122,153,0.15); color: var(--text-muted); }
+    .status-pill.dispatched     { background: rgba(245,158,11,0.15);  color: var(--amber); }
+    .status-pill.submitted      { background: rgba(16,185,129,0.15);  color: var(--green); }
+    .status-pill.failed,
+    .status-pill.dispatch_failed,
+    .status-pill.error          { background: rgba(239,68,68,0.15);   color: var(--red); }
+
+    /* Spinner */
+    .spinner {
+      width: 16px; height: 16px; border-radius: 50%;
+      border: 2px solid rgba(245,158,11,0.3);
+      border-top-color: var(--amber);
+      animation: spin 0.8s linear infinite; flex-shrink: 0;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Progress bar */
+    .progress-bar-wrap {
+      height: 4px; background: var(--surface-3); border-radius: 2px;
+      margin: 16px 0; overflow: hidden;
+    }
+    .progress-bar {
+      height: 100%; border-radius: 2px;
+      background: linear-gradient(90deg, var(--accent), var(--green));
+      transition: width 0.5s ease;
+    }
+
+    /* ── New apply button ── */
+    .btn-new {
+      padding: 10px 20px; border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text); font-family: inherit;
+      font-size: 13px; font-weight: 600; cursor: pointer;
+      transition: all 0.2s;
+    }
+    .btn-new:hover { border-color: var(--accent); color: var(--accent); }
+
+    /* ── History ── */
+    .history-row {
+      display: flex; align-items: center; gap: 14px;
+      padding: 12px 16px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      transition: all 0.2s;
+      margin-bottom: 8px;
+    }
+    .history-row:hover { border-color: var(--accent); background: rgba(99,102,241,0.05); }
+
+    /* ── Toasts ── */
+    #toasts {
+      position: fixed; bottom: 24px; right: 24px;
+      display: flex; flex-direction: column; gap: 10px; z-index: 1000;
+    }
+    .toast {
+      padding: 12px 18px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      font-size: 13px; font-weight: 500;
+      box-shadow: var(--shadow);
+      animation: slideIn 0.3s ease;
+      max-width: 320px;
+    }
+    .toast.success { border-color: rgba(16,185,129,0.4); color: var(--green); }
+    .toast.error   { border-color: rgba(239,68,68,0.4);  color: var(--red); }
+    @keyframes slideIn { from { transform: translateX(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+  </style>
+</head>
+<body>
+  <div class="orb orb-1"></div>
+  <div class="orb orb-2"></div>
+  <div id="toasts"></div>
+
+  <div class="container">
+
+    <!-- ══ HEADER ══ -->
+    <header class="header">
+      <div class="logo">
+        <div class="logo-icon">🚀</div>
+        <span class="logo-text">Resume<span>Net</span></span>
+      </div>
+      <h1>Apply <em>Everywhere</em><br>at Once</h1>
+      <p class="subtitle">Upload your resume once. We fan it out to every portal simultaneously — no more copy-paste, no more missed deadlines.</p>
+      <div class="portals-preview">
+        <span class="portal-pill linkedin">💼 LinkedIn</span>
+        <span class="portal-pill indeed">🔵 Indeed</span>
+        <span class="portal-pill naukri">🟠 Naukri</span>
+        <span class="portal-pill email">✉️ Email Apply</span>
+      </div>
+    </header>
+
+    <!-- ══ FORM ══ -->
+    <form id="apply-form">
+
+      <!-- Step 1: Resume Upload -->
+      <div class="card">
+        <div class="card-title"><span class="step-badge">1</span> Upload Your Resume</div>
+        <div class="drop-zone" id="drop-zone">
+          <div class="drop-icon">📄</div>
+          <div class="drop-main">Drag & drop your resume here</div>
+          <div class="drop-sub">PDF, DOC, or DOCX — max 10MB</div>
+          <input type="file" id="resume-input" accept=".pdf,.doc,.docx" required>
+        </div>
+        <div id="file-chosen" style="display:none" class="file-chosen">
+          <span class="file-chosen-icon">✅</span>
+          <div>
+            <div class="file-chosen-name" id="file-name"></div>
+            <div class="file-chosen-size" id="file-size"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Step 2: Your Profile -->
+      <div class="card">
+        <div class="card-title"><span class="step-badge">2</span> Your Profile</div>
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="name">Full Name *</label>
+            <input type="text" id="name" placeholder="Jane Doe" required>
+          </div>
+          <div class="form-group">
+            <label for="email">Email *</label>
+            <input type="email" id="email" placeholder="jane@example.com" required>
+          </div>
+          <div class="form-group">
+            <label for="phone">Phone</label>
+            <input type="tel" id="phone" placeholder="+91 98765 43210">
+          </div>
+          <div class="form-group">
+            <label for="headline">Professional Headline</label>
+            <input type="text" id="headline" placeholder="Senior Software Engineer · 6 YOE">
+          </div>
+          <div class="form-group full">
+            <label for="summary">Brief Summary (used for AI cover letters)</label>
+            <textarea id="summary" placeholder="I'm a full-stack engineer with expertise in React and Node.js, passionate about building scalable products..."></textarea>
+          </div>
+        </div>
+      </div>
+
+      <!-- Step 3: Job Targets -->
+      <div class="card">
+        <div class="card-title"><span class="step-badge">3</span> Job Targets</div>
+        <div class="targets-list" id="targets-list"></div>
+        <button type="button" class="btn-add" id="add-target">
+          <span>＋</span> Add Another Job
+        </button>
+      </div>
+
+      <button type="submit" class="btn-submit" id="submit-btn">
+        <span>🚀</span> <span id="submit-label">Launch Applications</span>
+      </button>
+    </form>
+
+    <!-- ══ DASHBOARD ══ -->
+    <div id="dashboard">
+      <div class="card">
+        <div class="batch-header">
+          <div>
+            <div class="batch-title">📊 Application Batch</div>
+            <div class="batch-id" id="batch-id-display"></div>
+          </div>
+          <div style="display:flex;gap:10px;align-items:center">
+            <span class="overall-badge processing" id="overall-badge">Processing</span>
+            <button class="btn-new" id="new-apply-btn">＋ New Apply</button>
+          </div>
+        </div>
+
+        <div class="progress-bar-wrap">
+          <div class="progress-bar" id="progress-bar" style="width:0%"></div>
+        </div>
+
+        <div class="portals-grid" id="portals-grid"></div>
+      </div>
+    </div>
+
+  </div><!-- /container -->
+
+  <script>
+    // ═══════════════════════════════════════════════════════════
+    // Config
+    // ═══════════════════════════════════════════════════════════
+    const API = '/api';
+    const POLL_INTERVAL = 2500; // ms
+
+    const PORTAL_META = {
+      linkedin: { icon: '💼', name: 'LinkedIn',  color: '#60A5FA' },
+      indeed:   { icon: '🔵', name: 'Indeed',    color: '#93C5FD' },
+      naukri:   { icon: '🟠', name: 'Naukri',    color: '#FCA5A5' },
+      email:    { icon: '✉️', name: 'Email Apply', color: '#C4B5FD' },
+    };
+
+    function portalFromUrl(url = '') {
+      if (url.includes('linkedin.com'))   return 'linkedin';
+      if (url.includes('indeed.com'))     return 'indeed';
+      if (url.includes('naukri.com'))     return 'naukri';
+      return 'email';
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // Toasts
+    // ═══════════════════════════════════════════════════════════
+    function toast(msg, type = 'success') {
+      const el = document.createElement('div');
+      el.className = `toast ${type}`;
+      el.textContent = msg;
+      document.getElementById('toasts').appendChild(el);
+      setTimeout(() => el.remove(), 4000);
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // Drop Zone
+    // ═══════════════════════════════════════════════════════════
+    const dropZone = document.getElementById('drop-zone');
+    const resumeInput = document.getElementById('resume-input');
+    let selectedFile = null;
+
+    dropZone.addEventListener('click', () => resumeInput.click());
+
+    dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
+    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+    dropZone.addEventListener('drop', e => {
+      e.preventDefault(); dropZone.classList.remove('dragover');
+      const file = e.dataTransfer.files[0];
+      if (file) setFile(file);
+    });
+
+    resumeInput.addEventListener('change', () => {
+      if (resumeInput.files[0]) setFile(resumeInput.files[0]);
+    });
+
+    function setFile(file) {
+      selectedFile = file;
+      document.getElementById('file-name').textContent = file.name;
+      document.getElementById('file-size').textContent = `${(file.size / 1024).toFixed(1)} KB`;
+      document.getElementById('file-chosen').style.display = 'flex';
+    }
+
+    // ═══════════════════════════════════════════════════════════
+    // Job Target Rows
+    // ═══════════════════════════════════════════════════════════
+    let targetCount = 0;
+
+    function addTargetRow(url = '', portal = '', company = '', title = '', contactEmail = '') {
+      targetCount++;
+      const id = `t${targetCount}`;
+      const detectedPortal = portal || portalFromUrl(url);
+      const list = document.getElementById('targets-list');
+
+      const row = document.createElement('div');
+      row.className = 'target-item';
+      row.id = id;
+      row.innerHTML = `
+        <div class="target-url-wrap">
+          <span class="portal-badge" id="${id}-badge">${PORTAL_META[detectedPortal]?.icon || '🔗'}</span>
+          <input type="url" placeholder="https://www.linkedin.com/jobs/view/..." value="${url}"
+            id="${id}-url" oninput="onUrlChange('${id}')" required>
+        </div>
+        <select class="portal-select target-portal" id="${id}-portal" onchange="onPortalChange('${id}')">
+          <option value="linkedin" ${detectedPortal==='linkedin'?'selected':''}>💼 LinkedIn</option>
+          <option value="indeed"   ${detectedPortal==='indeed'  ?'selected':''}>🔵 Indeed</option>
+          <option value="naukri"   ${detectedPortal==='naukri'  ?'selected':''}>🟠 Naukri</option>
+          <option value="email"    ${detectedPortal==='email'   ?'selected':''}>✉️ Email</option>
+        </select>
+        <input type="text" class="target-company" placeholder="Company / Job title"
+          value="${company || title}" id="${id}-company">
+        <button type="button" class="btn-remove" onclick="removeTarget('${id}')" title="Remove">✕</button>
+      `;
+      list.appendChild(row);
+    }
+
+    function onUrlChange(id) {
+      const url = document.getElementById(`${id}-url`).value;
+      const portal = portalFromUrl(url);
+      document.getElementById(`${id}-portal`).value = portal;
+      document.getElementById(`${id}-badge`).textContent = PORTAL_META[portal]?.icon || '🔗';
+    }
+
+    function onPortalChange(id) {
+      const portal = document.getElementById(`${id}-portal`).value;
+      document.getElementById(`${id}-badge`).textContent = PORTAL_META[portal]?.icon || '🔗';
+    }
+
+    function removeTarget(id) {
+      const el = document.getElementById(id);
+      if (el) el.remove();
+    }
+
+    document.getElementById('add-target').addEventListener('click', () => addTargetRow());
+
+    // Start with 2 rows
+    addTargetRow();
+    addTargetRow();
+
+    // ═══════════════════════════════════════════════════════════
+    // Form Submit
+    // ═══════════════════════════════════════════════════════════
+    document.getElementById('apply-form').addEventListener('submit', async e => {
+      e.preventDefault();
+
+      if (!selectedFile) { toast('Please upload your resume first', 'error'); return; }
+
+      // Collect job targets
+      const targets = [];
+      document.querySelectorAll('.target-item').forEach(row => {
+        const id = row.id;
+        const url = document.getElementById(`${id}-url`)?.value?.trim();
+        const portal = document.getElementById(`${id}-portal`)?.value;
+        const company = document.getElementById(`${id}-company`)?.value?.trim();
+        if (url) {
+          targets.push({
+            portalId:    portal,
+            jobUrl:      url,
+            jobTitle:    company || '',
+            companyName: company || '',
+            contactEmail: portal === 'email' ? document.getElementById('email').value : undefined,
+          });
+        }
+      });
+
+      if (targets.length === 0) { toast('Add at least one job URL', 'error'); return; }
+
+      const applicantProfile = {
+        name:     document.getElementById('name').value.trim(),
+        email:    document.getElementById('email').value.trim(),
+        phone:    document.getElementById('phone').value.trim(),
+        headline: document.getElementById('headline').value.trim(),
+        summary:  document.getElementById('summary').value.trim(),
+      };
+
+      const btn = document.getElementById('submit-btn');
+      btn.disabled = true;
+      document.getElementById('submit-label').textContent = 'Launching…';
+
+      try {
+        const fd = new FormData();
+        fd.append('resume', selectedFile);
+        fd.append('jobTargets', JSON.stringify(targets));
+        fd.append('applicantProfile', JSON.stringify(applicantProfile));
+
+        const res = await fetch(`${API}/apply`, { method: 'POST', body: fd });
+        if (!res.ok) {
+          const err = await res.json();
+          throw new Error(err.error || `HTTP ${res.status}`);
+        }
+        const { batchId, portalCount } = await res.json();
+
+        toast(`✅ Launched! Applying to ${portalCount} job${portalCount>1?'s':''}…`);
+        showDashboard(batchId);
+
+      } catch (err) {
+        toast(`❌ ${err.message}`, 'error');
+        btn.disabled = false;
+        document.getElementById('submit-label').textContent = 'Launch Applications';
+      }
+    });
+
+    // ═══════════════════════════════════════════════════════════
+    // Dashboard & Polling
+    // ═══════════════════════════════════════════════════════════
+    let pollTimer = null;
+    let currentBatchId = null;
+
+    function showDashboard(batchId) {
+      currentBatchId = batchId;
+      document.getElementById('apply-form').style.display = 'none';
+      document.getElementById('dashboard').style.display = 'block';
+      document.getElementById('batch-id-display').textContent = `Batch: ${batchId}`;
+      pollBatch();
+    }
+
+    async function pollBatch() {
+      if (!currentBatchId) return;
+      try {
+        const res = await fetch(`${API}/applications/${currentBatchId}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        renderDashboard(data);
+
+        const done = ['completed', 'partial', 'error'].includes(data.overall_status);
+        if (!done) pollTimer = setTimeout(pollBatch, POLL_INTERVAL);
+        else toast(done && data.overall_status === 'completed' ? '🎉 All applications submitted!' : '⚠️ Some applications need attention');
+      } catch (err) {
+        console.error('Poll error:', err);
+        pollTimer = setTimeout(pollBatch, POLL_INTERVAL * 2);
+      }
+    }
+
+    function renderDashboard(data) {
+      // Overall badge
+      const badge = document.getElementById('overall-badge');
+      badge.className = `overall-badge ${data.overall_status}`;
+      badge.textContent = data.overall_status.charAt(0).toUpperCase() + data.overall_status.slice(1);
+
+      // Progress bar
+      const portals = data.portals || [];
+      const done = portals.filter(p => ['submitted','failed','dispatch_failed','error'].includes(p.status)).length;
+      const pct = portals.length ? Math.round((done / portals.length) * 100) : 0;
+      document.getElementById('progress-bar').style.width = `${pct}%`;
+
+      // Portal rows
+      const grid = document.getElementById('portals-grid');
+      grid.innerHTML = '';
+      portals.forEach(p => {
+        const meta = PORTAL_META[p.portal_id] || { icon: '🔗', name: p.portal_id };
+        const isSpinning = ['pending','dispatched'].includes(p.status);
+        const row = document.createElement('div');
+        row.className = `portal-row ${p.status}`;
+        row.innerHTML = `
+          <div class="portal-icon">${meta.icon}</div>
+          <div class="portal-info">
+            <div class="portal-name">${meta.name}${p.job_title ? ' — ' + p.job_title : ''}</div>
+            <div class="portal-job" title="${p.job_url}">${p.job_url}</div>
+            ${p.message ? `<div class="portal-message">${p.message}</div>` : ''}
+          </div>
+          ${isSpinning
+            ? '<div class="spinner"></div>'
+            : `<span class="status-pill ${p.status}">${p.status.replace('_',' ')}</span>`
+          }
+        `;
+        grid.appendChild(row);
+      });
+    }
+
+    document.getElementById('new-apply-btn').addEventListener('click', () => {
+      if (pollTimer) clearTimeout(pollTimer);
+      currentBatchId = null;
+      document.getElementById('dashboard').style.display = 'none';
+      document.getElementById('apply-form').style.display = 'block';
+      document.getElementById('submit-btn').disabled = false;
+      document.getElementById('submit-label').textContent = 'Launch Applications';
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,98 @@
+# ============================================================
+# Resume Distributor — Isolated n8n Network
+#
+# Completely separate from the main Foreman stack.
+# Network segmentation:
+#   INTERNET → nginx (resume-public) → backend + frontend (resume-internal)
+#   backend  → n8n (resume-internal only — no public ports)
+#   n8n      → external job portals (LinkedIn, Indeed, Naukri, etc.)
+#
+# Bring up:  docker compose --env-file .env up -d
+# Tear down: docker compose down -v
+# ============================================================
+
+version: "3.9"
+
+networks:
+  resume-public:
+    driver: bridge
+  resume-internal:
+    driver: bridge
+    internal: true   # not reachable from the host/internet directly
+
+volumes:
+  resume-n8n-data:
+  resume-uploads:
+
+services:
+
+  # -----------------------------------------------------------
+  # nginx — the only internet-facing service on this stack
+  # Listens on 8080 (HTTP) and 8443 (HTTPS if TLS certs present)
+  # -----------------------------------------------------------
+  resume-nginx:
+    image: nginx:1.27-alpine
+    container_name: resume-nginx
+    networks: [resume-public, resume-internal]
+    ports:
+      - "8080:80"
+      - "8443:443"
+    volumes:
+      - ./infra/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./frontend:/usr/share/nginx/html:ro
+      - ./infra/tls:/etc/nginx/tls:ro   # fullchain.pem + privkey.pem — optional, from certbot
+    depends_on: [resume-backend]
+    restart: unless-stopped
+
+  # -----------------------------------------------------------
+  # resume-backend — Node.js/Express micro-API + SQLite
+  # Handles application batches, portal callbacks, status reads
+  # -----------------------------------------------------------
+  resume-backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: resume-backend
+    networks: [resume-internal]
+    environment:
+      NODE_ENV: production
+      PORT: 3001
+      N8N_RESUME_SECRET: ${N8N_RESUME_SECRET}
+      N8N_BASE_URL: http://resume-n8n:5678
+      N8N_ORCHESTRATOR_WEBHOOK_PATH: resume-apply
+      UPLOAD_DIR: /uploads
+      DB_PATH: /data/resume.db
+    volumes:
+      - resume-uploads:/uploads
+      - ./backend/data:/data
+    restart: unless-stopped
+    # No `ports:` — only reachable via nginx on resume-internal
+
+  # -----------------------------------------------------------
+  # resume-n8n — isolated n8n instance for this network
+  # Runs all orchestrator + portal sub-workflows
+  # Never exposed publicly — backend calls it on resume-internal
+  # -----------------------------------------------------------
+  resume-n8n:
+    image: n8nio/n8n:1.44.1
+    container_name: resume-n8n
+    networks: [resume-internal]
+    environment:
+      N8N_HOST: resume-n8n
+      N8N_PROTOCOL: http
+      WEBHOOK_URL: http://resume-n8n:5678/
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY}
+      # Variables available inside all workflows via $vars.*
+      N8N_VARIABLES_RESUME_SECRET: ${N8N_RESUME_SECRET}
+      N8N_VARIABLES_BACKEND_BASE: http://resume-backend:3001
+      N8N_VARIABLES_OPENAI_KEY: ${OPENAI_API_KEY}
+      # SMTP for email-apply workflow
+      N8N_VARIABLES_SMTP_HOST: ${SMTP_HOST}
+      N8N_VARIABLES_SMTP_PORT: ${SMTP_PORT:-587}
+      N8N_VARIABLES_SMTP_USER: ${SMTP_USER}
+      N8N_VARIABLES_SMTP_PASS: ${SMTP_PASS}
+      N8N_VARIABLES_SMTP_FROM: ${SMTP_FROM}
+    volumes:
+      - resume-n8n-data:/home/node/.n8n
+    restart: unless-stopped
+    # No `ports:` — n8n editor only reachable via nginx proxy (see nginx.conf)

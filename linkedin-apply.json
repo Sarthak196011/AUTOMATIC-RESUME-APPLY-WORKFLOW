@@ -1,0 +1,176 @@
+{
+  "name": "Resume Net — LinkedIn Apply",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "resume-linkedin",
+        "responseMode": "onReceived",
+        "responseData": "={{ JSON.stringify({ accepted: true }) }}",
+        "options": {}
+      },
+      "id": "wh",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300],
+      "webhookId": "resume-linkedin"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $json.body || $json;\nreturn [{ json: {\n  batchId: body.batchId,\n  portalId: body.portalId || 'linkedin',\n  jobUrl: body.jobUrl,\n  jobTitle: body.jobTitle || '',\n  companyName: body.companyName || '',\n  resumeUrl: body.resumeUrl,\n  applicantProfile: body.applicantProfile || {}\n} }];"
+      },
+      "id": "extract",
+      "name": "Extract Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extract the LinkedIn job ID from the URL\n// Example URL: https://www.linkedin.com/jobs/view/1234567890\nconst url = $json.jobUrl || '';\nconst match = url.match(/\\/jobs\\/view\\/(\\d+)/);\nconst jobId = match ? match[1] : null;\nif (!jobId) throw new Error(`Could not extract LinkedIn job ID from URL: ${url}`);\nreturn [{ json: { ...$json, linkedinJobId: jobId } }];"
+      },
+      "id": "parse_job_id",
+      "name": "Parse LinkedIn Job ID",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.linkedin.com/v2/simpleJobApplications",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "linkedInOAuth2Api",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Content-Type", "value": "application/json" },
+            { "name": "LinkedIn-Version", "value": "202307" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"job\": \"urn:li:job:{{ $json.linkedinJobId }}\",\n  \"applicant\": {\n    \"com.linkedin.voyager.jobs.applicant.ApplicantProfile\": {\n      \"headline\": \"{{ $json.applicantProfile.headline || '' }}\",\n      \"email\": \"{{ $json.applicantProfile.email || '' }}\"\n    }\n  },\n  \"resumeUploadUrl\": \"{{ $json.resumeUrl }}\"\n}",
+        "options": { "timeout": 20000 }
+      },
+      "id": "linkedin_apply",
+      "name": "Submit LinkedIn Application (CONFIGURE ME)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [900, 300],
+      "onError": "continueErrorOutput",
+      "notes": "[CONFIGURE ME] Set up LinkedIn OAuth2 credentials in n8n: Credentials → New → LinkedIn OAuth2 API. Required scopes: r_liteprofile, r_emailaddress, w_member_social. The LinkedIn simpleJobApplications API requires LinkedIn Partner Program approval for production — for personal use, you can use the Easy Apply flow instead (see README)."
+    },
+    {
+      "parameters": {
+        "jsCode": "const inp = $('Extract Input').item.json;\nconst payload = { portalId: inp.portalId, jobUrl: inp.jobUrl, status: 'submitted', message: 'LinkedIn application submitted successfully' };\nconst bodyString = JSON.stringify(payload);\nconst timestamp = Date.now().toString();\nreturn [{ json: { batchId: inp.batchId, bodyString, timestamp, message: `${timestamp}.${bodyString}` } }];"
+      },
+      "id": "cb_success_build",
+      "name": "Build Success Callback",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, 200]
+    },
+    {
+      "parameters": {
+        "action": "hmac",
+        "value": "={{ $json.message }}",
+        "secret": "={{ $vars.N8N_VARIABLES_RESUME_SECRET }}",
+        "dataPropertyName": "signature",
+        "options": { "encoding": "hex" }
+      },
+      "id": "sign_success",
+      "name": "Sign Success Callback",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 1,
+      "position": [1340, 200]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $vars.N8N_VARIABLES_BACKEND_BASE }}/api/applications/{{ $('Build Success Callback').item.json.batchId }}/portal-callback",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-Resume-Timestamp", "value": "={{ $('Build Success Callback').item.json.timestamp }}" },
+            { "name": "X-Resume-Signature", "value": "={{ $json.signature }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "raw",
+        "body": "={{ $('Build Success Callback').item.json.bodyString }}",
+        "options": { "timeout": 8000 }
+      },
+      "id": "send_success_cb",
+      "name": "Send Success Callback",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1560, 200]
+    },
+    {
+      "parameters": {
+        "jsCode": "const inp = $('Extract Input').item.json;\nconst errMsg = $json?.error?.message || 'LinkedIn application failed';\nconst payload = { portalId: inp.portalId, jobUrl: inp.jobUrl, status: 'failed', message: errMsg };\nconst bodyString = JSON.stringify(payload);\nconst timestamp = Date.now().toString();\nreturn [{ json: { batchId: inp.batchId, bodyString, timestamp, message: `${timestamp}.${bodyString}` } }];"
+      },
+      "id": "cb_fail_build",
+      "name": "Build Failure Callback",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, 420]
+    },
+    {
+      "parameters": {
+        "action": "hmac",
+        "value": "={{ $json.message }}",
+        "secret": "={{ $vars.N8N_VARIABLES_RESUME_SECRET }}",
+        "dataPropertyName": "signature",
+        "options": { "encoding": "hex" }
+      },
+      "id": "sign_fail",
+      "name": "Sign Failure Callback",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 1,
+      "position": [1340, 420]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $vars.N8N_VARIABLES_BACKEND_BASE }}/api/applications/{{ $('Build Failure Callback').item.json.batchId }}/portal-callback",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-Resume-Timestamp", "value": "={{ $('Build Failure Callback').item.json.timestamp }}" },
+            { "name": "X-Resume-Signature", "value": "={{ $json.signature }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "raw",
+        "body": "={{ $('Build Failure Callback').item.json.bodyString }}",
+        "options": { "timeout": 8000 }
+      },
+      "id": "send_fail_cb",
+      "name": "Send Failure Callback",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1560, 420]
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Extract Input", "type": "main", "index": 0 }]] },
+    "Extract Input": { "main": [[{ "node": "Parse LinkedIn Job ID", "type": "main", "index": 0 }]] },
+    "Parse LinkedIn Job ID": { "main": [[{ "node": "Submit LinkedIn Application (CONFIGURE ME)", "type": "main", "index": 0 }]] },
+    "Submit LinkedIn Application (CONFIGURE ME)": {
+      "main": [
+        [{ "node": "Build Success Callback", "type": "main", "index": 0 }],
+        [{ "node": "Build Failure Callback", "type": "main", "index": 0 }]
+      ]
+    },
+    "Build Success Callback": { "main": [[{ "node": "Sign Success Callback", "type": "main", "index": 0 }]] },
+    "Sign Success Callback": { "main": [[{ "node": "Send Success Callback", "type": "main", "index": 0 }]] },
+    "Build Failure Callback": { "main": [[{ "node": "Sign Failure Callback", "type": "main", "index": 0 }]] },
+    "Sign Failure Callback": { "main": [[{ "node": "Send Failure Callback", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "errorWorkflow": "resume-error-handler" }
+}
